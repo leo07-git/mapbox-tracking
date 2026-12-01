@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tracking en Tiempo Real</title>
+
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.js"></script>
+<link href="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.css" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet" />
+
+<style>
+  :root {
+    --verde: #00ff88;
+    --rojo: #ff4466;
+    --panel: #0d1520cc;
+    --borde: #1a2f44;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Rajdhani', sans-serif; color: #c8dce8; overflow: hidden; }
+  #map { position: absolute; inset: 0; }
+
+  .panel {
+    position: absolute; top: 16px; width: 260px;
+    background: var(--panel); border: 1px solid var(--borde);
+    border-radius: 12px; backdrop-filter: blur(12px);
+    padding: 16px; z-index: 10; max-height: 80vh;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  #panel-dispositivos { left: 16px; }
+  #panel-geocercas    { right: 16px; }
+
+  .panel-title {
+    font-family: 'Share Tech Mono', monospace; font-size: 11px;
+    color: var(--verde); letter-spacing: 3px; text-transform: uppercase;
+    border-bottom: 1px solid var(--borde); padding-bottom: 8px; flex-shrink: 0;
+  }
+  .scroll { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .scroll::-webkit-scrollbar { width: 4px; }
+  .scroll::-webkit-scrollbar-thumb { background: var(--borde); border-radius: 4px; }
+
+  .status { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; flex-shrink: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--verde); box-shadow: 0 0 8px var(--verde); animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.5;transform:scale(.8)} }
+
+  .device-row {
+    background: #0a1822; border: 1px solid var(--borde); border-radius: 8px;
+    padding: 10px; display: flex; flex-direction: column; gap: 3px;
+    flex-shrink: 0;
+  }
+  .device-header { display: flex; flex-direction: column; gap: 3px; cursor: pointer; }
+  .device-header:hover .device-nombre { color: var(--verde); }
+  .device-asig { margin-top: 6px; border-top: 1px solid var(--borde); padding-top: 6px; }
+  .device-asig summary { font-size: 11px; color: #5a7a8a; letter-spacing: 1px; text-transform: uppercase; font-family: 'Share Tech Mono', monospace; cursor: pointer; }
+  .device-asig .asig-item { margin-top: 6px; }
+  .device-nombre { font-size: 14px; font-weight: 700; color: #e8f4ff; }
+  .device-info { font-size: 10px; color: #5a7a8a; font-family: 'Share Tech Mono', monospace; line-height: 1.6; }
+  .device-info .dentro { color: var(--rojo); }
+
+  .btn-dibujar {
+    background: var(--verde); color: #000; border: none;
+    border-radius: 8px; padding: 10px; font-family: 'Rajdhani', sans-serif;
+    font-size: 14px; font-weight: 700; cursor: pointer; letter-spacing: 1px;
+    transition: opacity 0.2s; flex-shrink: 0;
+  }
+  .btn-dibujar:hover { opacity: 0.85; }
+  .btn-dibujar.activo { background: var(--rojo); color: #fff; }
+
+  #controles-dibujo { display: none; gap: 8px; flex-shrink: 0; }
+  #controles-dibujo button {
+    flex: 1; border: 1px solid var(--borde); background: #0a1822; color: #e8f4ff;
+    border-radius: 8px; padding: 8px; font-family: 'Rajdhani', sans-serif;
+    font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  #controles-dibujo button:hover { border-color: var(--verde); }
+
+  .instruccion {
+    font-size: 11px; color: #5a7a8a;
+    font-family: 'Share Tech Mono', monospace; text-align: center; flex-shrink: 0;
+  }
+
+  .geocerca-item {
+    background: #0a1822; border: 1px solid var(--borde);
+    border-radius: 8px; padding: 10px;
+    display: flex; flex-direction: column; gap: 6px; flex-shrink: 0;
+  }
+  .geocerca-item-header { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .geocerca-nombre { font-size: 13px; font-weight: 700; color: var(--verde); display: flex; align-items: center; gap: 6px; word-break: break-word; }
+  .btn-eliminar {
+    background: var(--rojo); color: #fff; border: none;
+    border-radius: 6px; padding: 3px 10px; font-size: 12px;
+    font-weight: 700; cursor: pointer; font-family: 'Rajdhani', sans-serif;
+    flex-shrink: 0;
+  }
+  .geocerca-coords { font-size: 10px; color: #5a7a8a; font-family: 'Share Tech Mono', monospace; line-height: 1.7; }
+  .asig-titulo { font-size: 10px; color: #5a7a8a; letter-spacing: 1px; text-transform: uppercase; font-family: 'Share Tech Mono', monospace; margin-top: 2px; }
+  .asig-item { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .asig-item input { accent-color: var(--verde); }
+  .gc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--verde); display: inline-block; flex-shrink: 0; }
+  .gc-dot.activa { background: var(--rojo); box-shadow: 0 0 8px var(--rojo); animation: pulse 1s infinite; }
+  .empty-state { font-size: 12px; color: #3a5a6a; font-family: 'Share Tech Mono', monospace; text-align: center; padding: 12px 0; }
+
+  #alerta {
+    position: absolute; bottom: 30px; left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: var(--rojo); color: white;
+    padding: 12px 24px; border-radius: 8px;
+    font-weight: 700; font-size: 15px; letter-spacing: 1px;
+    z-index: 20; transition: transform 0.4s cubic-bezier(0.34,1.56,0.64,1);
+    box-shadow: 0 4px 20px rgba(255,68,102,.5); pointer-events: none;
+  }
+  #alerta.visible { transform: translateX(-50%) translateY(0); }
+
+  .marker-custom {
+    width: 28px; height: 28px; background: var(--verde); border-radius: 50%;
+    border: 3px solid white; animation: markerPulse 2s infinite;
+  }
+  @keyframes markerPulse {
+    0%,100%{box-shadow:0 0 0 4px rgba(0,255,136,.3),0 4px 12px rgba(0,0,0,.4)}
+    50%{box-shadow:0 0 0 12px rgba(0,255,136,.1),0 4px 12px rgba(0,0,0,.4)}
+  }
+  .btn-fantasma { background: #b388ff; }
+  .device-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .tag-fantasma { font-size: 9px; color: #b388ff; border: 1px solid #b388ff; border-radius: 4px; padding: 0 4px; margin-left: 6px; font-family: 'Share Tech Mono', monospace; vertical-align: middle; }
+  .marker-custom.fantasma { background: #b388ff; border-style: dashed; animation: none; box-shadow: 0 0 0 6px rgba(179,136,255,.35); cursor: grab; }
+  .marker-custom.dentro { background: var(--rojo); animation: none; box-shadow: 0 0 0 8px rgba(255,68,102,.35); }
+  .marker-custom.sin-asignar { background: #ffb300; animation: none; box-shadow: 0 0 0 8px rgba(255,179,0,.35); }
+  .sin-asignar { color: #ffb300; }
+  .geocerca-coords .dentro { color: var(--rojo); }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div class="panel" id="panel-dispositivos">
+  <div class="panel-title">📡 Personas</div>
+  <div class="status"><div class="dot"></div><span>CONECTADO</span></div>
+  <button class="btn-dibujar btn-fantasma" id="btnFantasma">👻 + Punto fantasma</button>
+  <div class="instruccion" id="instruccion-fantasma" style="display:none">Haz clic en el mapa para colocarlo. Luego puedes arrastrarlo.</div>
+  <div class="scroll" id="lista-dispositivos"><div class="empty-state">Sin dispositivos</div></div>
+</div>
+
+<div class="panel" id="panel-geocercas">
+  <div class="panel-title">⬛ Geocercas</div>
+  <button class="btn-dibujar" id="btnDibujar">+ Dibujar Geocerca</button>
+  <div id="controles-dibujo">
+    <button id="btnDeshacer">↶ Deshacer</button>
+    <button id="btnFinalizar">✓ Finalizar</button>
+  </div>
+  <div class="instruccion" id="instruccion" style="display:none"></div>
+  <div class="scroll" id="lista-geocercas"><div class="empty-state">Sin geocercas</div></div>
+</div>
+
+<div id="alerta">⚠️ <span id="alerta-texto"></span></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getDatabase, ref, onValue, push, set, remove, update } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+mapboxgl.accessToken = "pk.eyJ1IjoiY2FybG9zeWxzIiwiYSI6ImNtbTltZ2l0cTA0bzkyb3BvY2hwMDR4a3QifQ.QPlslwayMdDE3SrzF5v74w";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCuOUhQysTgJbOhAwr5c2HwF6azTV8q5g4",
+  authDomain: "mapbox-35683.firebaseapp.com",
+  databaseURL: "https://mapbox-35683-default-rtdb.firebaseio.com",
+  projectId: "mapbox-35683",
+  storageBucket: "mapbox-35683.firebasestorage.app",
+  messagingSenderId: "954580315874",
+  appId: "1:954580315874:web:0339a2a98e6b96814c38bb"
+};
+
+const app = initializeApp(firebaseConfig);
+const db  = getDatabase(app);
+
+const map = new mapboxgl.Map({
+  container: 'map',
+  style: 'mapbox://styles/mapbox/dark-v11',
+  center: [-68.08, -16.53],
+  zoom: 14
+});
+
+// ── Estado global ─────────────────────────────────────
+// dispositivos: { id: { id, nombre, lat, lon, hora } }
+// geocercas:    { id: { id, nombre, puntos: [[lon,lat],...], dispositivos: { deviceId: true } } }
+let dispositivos = {};
+let geocercas    = {};
+let rawDisp      = {};      // nodo "dispositivos" tal cual viene de Firebase
+let rawLegacy    = null;    // nodo antiguo "ubicacion" (un solo dispositivo)
+let dentro       = new Set();   // claves "geocercaId|dispositivoId"
+let markers      = {};
+let centrado     = false;
+let firmaDisp    = "";
+let abiertos     = new Set();   // personas con el panel de geocercas desplegado
+
+let modoDibujo   = false;
+let puntosDibujo = [];      // [[lon,lat], ...]
+
+// ── Utilidades ────────────────────────────────────────
+function crear(tag, clase, texto) {
+  const e = document.createElement(tag);
+  if (clase) e.className = clase;
+  if (texto !== undefined) e.textContent = texto;   // textContent: evita inyectar HTML
+  return e;
+}
+
+// Punto dentro de polígono (ray casting). pts = [[lon,lat], ...]
+function puntoEnPoligono(lat, lon, pts) {
+  let adentro = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) {
+      adentro = !adentro;
+    }
+  }
+  return adentro;
+}
+
+// ── Capas del mapa ────────────────────────────────────
+function iniciarCapas() {
+  // Geocercas guardadas (una sola fuente para todas)
+  map.addSource("geocercas-src", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({ id: "geocercas-fill", type: "fill", source: "geocercas-src",
+    paint: { "fill-color": "#00ff88", "fill-opacity": 0.15 } });
+  map.addLayer({ id: "geocercas-line", type: "line", source: "geocercas-src",
+    paint: { "line-color": "#00ff88", "line-width": 2 } });
+
+  // Vista previa mientras se dibuja
+  map.addSource("dibujo-src", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({ id: "dibujo-fill", type: "fill", source: "dibujo-src",
+    filter: ["==", "$type", "Polygon"],
+    paint: { "fill-color": "#00ff88", "fill-opacity": 0.2 } });
+  map.addLayer({ id: "dibujo-line", type: "line", source: "dibujo-src",
+    filter: ["==", "$type", "LineString"],
+    paint: { "line-color": "#00ff88", "line-width": 2, "line-dasharray": [2, 1] } });
+  map.addLayer({ id: "dibujo-pts", type: "circle", source: "dibujo-src",
+    filter: ["==", "$type", "Point"],
+    paint: { "circle-radius": 5, "circle-color": "#00ff88", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+}
+
+function actualizarGeocercasMapa() {
+  const src = map.getSource("geocercas-src");
+  if (!src) return;
+  const features = Object.values(geocercas).map(g => ({
+    type: "Feature",
+    properties: { id: g.id },
+    geometry: { type: "Polygon", coordinates: [[...g.puntos, g.puntos[0]]] }
+  }));
+  src.setData({ type: "FeatureCollection", features });
+}
+
+function actualizarPreview() {
+  const src = map.getSource("dibujo-src");
+  if (!src) return;
+  const f = [];
+  if (puntosDibujo.length >= 3) {
+    f.push({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...puntosDibujo, puntosDibujo[0]]] } });
+  }
+  if (puntosDibujo.length >= 2) {
+    f.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: puntosDibujo } });
+  }
+  puntosDibujo.forEach(p => f.push({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: p } }));
+  src.setData({ type: "FeatureCollection", features: f });
+
+  document.getElementById("instruccion").textContent =
+    `Puntos: ${puntosDibujo.length} — clic en el mapa para agregar. ` +
+    (puntosDibujo.length >= 3 ? "Clic en el primer punto o ✓ para cerrar." : "Mínimo 3 puntos.");
+}
+
+// ── Dibujo por puntos ─────────────────────────────────
+const btnDibujar   = document.getElementById("btnDibujar");
+const instruccion  = document.getElementById("instruccion");
+const controlesDib = document.getElementById("controles-dibujo");
+
+btnDibujar.addEventListener("click", () => {
+  if (modoDibujo) { cancelarDibujo(); return; }
+  if (modoFantasma) cancelarFantasma();
+  modoDibujo = true;
+  puntosDibujo = [];
+  btnDibujar.textContent = "✕ Cancelar";
+  btnDibujar.classList.add("activo");
+  instruccion.style.display = "block";
+  controlesDib.style.display = "flex";
+  map.doubleClickZoom.disable();
+  map.getCanvas().style.cursor = "crosshair";
+  actualizarPreview();
+});
+
+function cancelarDibujo() {
+  modoDibujo = false;
+  puntosDibujo = [];
+  btnDibujar.textContent = "+ Dibujar Geocerca";
+  btnDibujar.classList.remove("activo");
+  instruccion.style.display = "none";
+  controlesDib.style.display = "none";
+  map.doubleClickZoom.enable();
+  map.getCanvas().style.cursor = "";
+  actualizarPreview();
+}
+
+document.getElementById("btnDeshacer").addEventListener("click", () => {
+  puntosDibujo.pop();
+  actualizarPreview();
+});
+document.getElementById("btnFinalizar").addEventListener("click", finalizarDibujo);
+
+window.addEventListener("keydown", e => {
+  if (!modoDibujo) return;
+  if (e.key === "Escape") cancelarDibujo();
+  if (e.key === "Enter")  finalizarDibujo();
+});
+
+map.on("click", e => {
+  if (!modoDibujo) return;
+  // Si ya hay 3+ puntos y se hace clic cerca del primero, se cierra el polígono
+  if (puntosDibujo.length >= 3) {
+    const primero = map.project(puntosDibujo[0]);
+    if (Math.hypot(primero.x - e.point.x, primero.y - e.point.y) < 12) {
+      finalizarDibujo();
+      return;
+    }
+  }
+  puntosDibujo.push([e.lngLat.lng, e.lngLat.lat]);
+  actualizarPreview();
+});
+
+function finalizarDibujo() {
+  if (puntosDibujo.length < 3) {
+    alert("Necesitas al menos 3 puntos para crear una geocerca.");
+    return;
+  }
+  guardarGeocerca(puntosDibujo.map(([lon, lat]) => ({ lat, lon })));
+  cancelarDibujo();
+}
+
+// ── Puntos fantasma (dispositivos simulados) ──────────
+// Se guardan en "dispositivos" con fantasma:true, así funcionan igual que uno real:
+// se asignan a geocercas, disparan alertas y se pueden arrastrar para probar.
+let modoFantasma = false;
+const btnFantasma  = document.getElementById("btnFantasma");
+const instFantasma = document.getElementById("instruccion-fantasma");
+
+btnFantasma.addEventListener("click", () => {
+  if (modoFantasma) { cancelarFantasma(); return; }
+  if (modoDibujo) cancelarDibujo();
+  modoFantasma = true;
+  btnFantasma.textContent = "✕ Cancelar";
+  btnFantasma.classList.add("activo");
+  instFantasma.style.display = "block";
+  map.getCanvas().style.cursor = "crosshair";
+});
+
+function cancelarFantasma() {
+  modoFantasma = false;
+  btnFantasma.textContent = "👻 + Punto fantasma";
+  btnFantasma.classList.remove("activo");
+  instFantasma.style.display = "none";
+  map.getCanvas().style.cursor = "";
+}
+
+map.on("click", e => {
+  if (!modoFantasma) return;
+  cancelarFantasma();
+  crearFantasma(e.lngLat.lat, e.lngLat.lng);
+});
+
+function crearFantasma(lat, lon) {
+  const cuantos = Object.values(dispositivos).filter(d => d.fantasma).length;
+  const defecto = `Fantasma ${cuantos + 1}`;
+  const nombre  = (prompt("Nombre del punto fantasma:", defecto) || "").trim() || defecto;
+  const nuevo   = push(ref(db, "dispositivos"));
+  set(nuevo, {
+    nombre, latitud: lat, longitud: lon,
+    hora: new Date().toLocaleTimeString(),
+    fantasma: true
+  });
+}
+
+function eliminarFantasma(did) {
+  if (!confirm("¿Eliminar este punto fantasma?")) return;
+  // Quitar también sus asignaciones para no dejar datos huérfanos
+  Object.keys(geocercas).forEach(gid => {
+    if (geocercas[gid].dispositivos[did]) remove(ref(db, `geocercas/${gid}/dispositivos/${did}`));
+  });
+  remove(ref(db, `dispositivos/${did}`));
+}
+
+// ── Firebase: guardar, eliminar, asignar ──────────────
+function guardarGeocerca(puntos) {
+  const nueva  = push(ref(db, "geocercas"));
+  const porDefecto = `Geocerca ${Object.keys(geocercas).length + 1}`;
+  const nombre = (prompt("Nombre de la geocerca:", porDefecto) || "").trim() || porDefecto;
+
+  const lats = puntos.map(p => p.lat), lons = puntos.map(p => p.lon);
+  const datos = {
+    id: nueva.key,
+    nombre,
+    tipo: "poligono",
+    puntos,                                   // lista de vértices
+    // Caja envolvente: mantiene compatible la app antigua (que lee minLat/maxLat/...)
+    minLat: Math.min(...lats), maxLat: Math.max(...lats),
+    minLon: Math.min(...lons), maxLon: Math.max(...lons)
+  };
+
+  // Se crea SIN personas asignadas: se asignan después con las casillas
+
+  set(nueva, datos);
+}
+
+function eliminarGeocerca(id) {
+  if (!confirm("¿Eliminar esta geocerca?")) return;
+  remove(ref(db, `geocercas/${id}`));   // onValue actualiza mapa y lista solo
+}
+
+function asignar(gid, did, valor) {
+  const r = ref(db, `geocercas/${gid}/dispositivos/${did}`);
+  if (valor) set(r, true); else remove(r);
+}
+
+// ── Render: personas (dispositivos) ───────────────────
+// Estructura: se reconstruye solo cuando cambian personas, geocercas o asignaciones.
+function renderizarDispositivos() {
+  const cont = document.getElementById("lista-dispositivos");
+  cont.innerHTML = "";
+  const ids = Object.keys(dispositivos);
+  if (!ids.length) { cont.appendChild(crear("div", "empty-state", "Sin dispositivos")); return; }
+  const gids = Object.keys(geocercas);
+
+  ids.forEach(did => {
+    const d = dispositivos[did];
+    const row = crear("div", "device-row");
+
+    // Cabecera: nombre + datos en vivo (clic = ir a esa persona en el mapa)
+    const header = crear("div", "device-header");
+    const top = crear("div", "device-top");
+    const titulo = crear("div", "device-nombre", d.nombre);
+    if (d.fantasma) titulo.appendChild(crear("span", "tag-fantasma", "FANTASMA"));
+    top.appendChild(titulo);
+    if (d.fantasma) {
+      const del = crear("button", "btn-eliminar", "🗑");
+      del.addEventListener("click", ev => { ev.stopPropagation(); eliminarFantasma(did); });
+      top.appendChild(del);
+    }
+    header.appendChild(top);
+    const info = crear("div", "device-info");
+    info.id = `info-${did}`;
+    header.appendChild(info);
+    header.addEventListener("click", () => {
+      const a = dispositivos[did];
+      if (a) map.flyTo({ center: [a.lon, a.lat], zoom: 16 });
+    });
+    row.appendChild(header);
+
+    // Asignar geocercas desde el lado de la persona
+    const asignadas = gids.filter(gid => geocercas[gid].dispositivos[did]).length;
+    const det = document.createElement("details");
+    det.className = "device-asig";
+    det.open = abiertos.has(did);
+    det.addEventListener("toggle", () => { if (det.open) abiertos.add(did); else abiertos.delete(did); });
+    det.appendChild(crear("summary", "", `Geocercas asignadas (${asignadas}/${gids.length})`));
+    if (!gids.length) det.appendChild(crear("div", "geocerca-coords", "Aún no hay geocercas"));
+    gids.forEach(gid => {
+      const label = crear("label", "asig-item");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!geocercas[gid].dispositivos[did];
+      cb.addEventListener("change", () => asignar(gid, did, cb.checked));
+      label.append(cb, document.createTextNode(geocercas[gid].nombre));
+      det.appendChild(label);
+    });
+    row.appendChild(det);
+    cont.appendChild(row);
+  });
+  actualizarDatosDispositivos();
+}
+
+// ¿Está el dispositivo físicamente dentro del polígono? (sin importar si está asignado)
+function estaDentro(did, gid) {
+  const d = dispositivos[did], g = geocercas[gid];
+  return !!d && !!g && puntoEnPoligono(d.lat, d.lon, g.puntos);
+}
+
+// Datos en vivo: solo cambia textos y colores (no reconstruye, para no perder casillas ni paneles abiertos)
+function actualizarDatosDispositivos() {
+  const gids = Object.keys(geocercas);
+
+  for (const did in dispositivos) {
+    const d = dispositivos[did];
+    const asignadas  = gids.filter(gid => geocercas[gid].dispositivos[did]);
+    const dentroAsig = asignadas.filter(gid => estaDentro(did, gid)).map(gid => geocercas[gid].nombre);
+    const dentroSin  = gids.filter(gid => !geocercas[gid].dispositivos[did] && estaDentro(did, gid)).map(gid => geocercas[gid].nombre);
+
+    // Marcador en el mapa: rojo = dentro de una geocerca asignada; ámbar = dentro de una zona NO asignada
+    if (markers[did]) {
+      const el = markers[did].getElement();
+      el.classList.toggle("dentro", dentroAsig.length > 0);
+      el.classList.toggle("sin-asignar", dentroAsig.length === 0 && dentroSin.length > 0);
+    }
+
+    const info = document.getElementById(`info-${did}`);
+    if (!info) continue;
+    info.innerHTML = "";
+    info.append(
+      document.createTextNode(`${d.lat.toFixed(6)}, ${d.lon.toFixed(6)}`),
+      document.createElement("br"),
+      document.createTextNode(d.hora || "—"),
+      document.createElement("br")
+    );
+
+    const partes = [];
+    if (dentroAsig.length) partes.push(["dentro", "Dentro de: " + dentroAsig.join(", ")]);
+    if (dentroSin.length)  partes.push(["sin-asignar", "En zona sin asignar: " + dentroSin.join(", ")]);
+    if (!partes.length)    partes.push(["", asignadas.length ? "Fuera de sus geocercas" : "Sin geocercas asignadas"]);
+    partes.forEach(([cls, txt], i) => {
+      if (i) info.appendChild(document.createElement("br"));
+      info.appendChild(crear("span", cls, txt));
+    });
+  }
+}
+
+// ── Render: geocercas ─────────────────────────────────
+function renderizarListaGeocercas() {
+  const cont = document.getElementById("lista-geocercas");
+  cont.innerHTML = "";
+  const ids = Object.keys(geocercas);
+  if (!ids.length) { cont.appendChild(crear("div", "empty-state", "Sin geocercas creadas")); return; }
+
+  ids.forEach(gid => {
+    const g = geocercas[gid];
+    const item = crear("div", "geocerca-item");
+
+    const header = crear("div", "geocerca-item-header");
+    const nombre = crear("span", "geocerca-nombre");
+    const dot = crear("span", "gc-dot");
+    dot.id = `dot-${gid}`;
+    nombre.append(dot, document.createTextNode(g.nombre));
+    const btn = crear("button", "btn-eliminar", "🗑");
+    btn.addEventListener("click", () => eliminarGeocerca(gid));
+    header.append(nombre, btn);
+
+    const infoG = crear("div", "geocerca-coords");
+    infoG.id = `geo-info-${gid}`;
+    item.append(header, infoG);
+
+    const asig = crear("div", "");
+    asig.appendChild(crear("div", "asig-titulo", "Personas asignadas"));
+    const devIds = Object.keys(dispositivos);
+    if (!devIds.length) asig.appendChild(crear("div", "geocerca-coords", "Sin dispositivos conectados"));
+    devIds.forEach(did => {
+      const label = crear("label", "asig-item");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!g.dispositivos[did];
+      cb.addEventListener("change", () => asignar(gid, did, cb.checked));
+      label.append(cb, document.createTextNode(dispositivos[did].nombre));
+      asig.appendChild(label);
+    });
+    item.appendChild(asig);
+    cont.appendChild(item);
+  });
+  actualizarIndicadores();
+}
+
+function actualizarIndicadores() {
+  for (const gid in geocercas) {
+    const g = geocercas[gid];
+    const asigDentro = Object.keys(g.dispositivos).filter(did => estaDentro(did, gid)).map(did => dispositivos[did].nombre);
+    const sinDentro  = Object.keys(dispositivos).filter(did => !g.dispositivos[did] && estaDentro(did, gid)).map(did => dispositivos[did].nombre);
+
+    const dot = document.getElementById(`dot-${gid}`);
+    if (dot) dot.classList.toggle("activa", asigDentro.length > 0);
+
+    const info = document.getElementById(`geo-info-${gid}`);
+    if (info) {
+      info.innerHTML = "";
+      info.appendChild(document.createTextNode(`${g.puntos.length} puntos`));
+      if (asigDentro.length) {
+        info.appendChild(document.createElement("br"));
+        info.appendChild(crear("span", "dentro", "Dentro: " + asigDentro.join(", ")));
+      }
+      if (sinDentro.length) {
+        info.appendChild(document.createElement("br"));
+        info.appendChild(crear("span", "sin-asignar", "Sin asignar dentro: " + sinDentro.join(", ")));
+      }
+    }
+  }
+  actualizarDatosDispositivos();
+}
+
+// ── Verificar posiciones (relación n a n) ─────────────
+function verificarTodo() {
+  // Quitar estados que ya no aplican (geocerca borrada, dispositivo desasignado o desconectado)
+  for (const k of [...dentro]) {
+    const [gid, did] = k.split("|");
+    if (!geocercas[gid] || !geocercas[gid].dispositivos[did] || !dispositivos[did]) dentro.delete(k);
+  }
+
+  for (const gid in geocercas) {
+    const g = geocercas[gid];
+    for (const did in g.dispositivos) {          // solo los dispositivos asignados a ESTA geocerca
+      const d = dispositivos[did];
+      if (!d) continue;
+      const key   = `${gid}|${did}`;
+      const ahora = puntoEnPoligono(d.lat, d.lon, g.puntos);
+      const antes = dentro.has(key);
+
+      if (ahora && !antes) {
+        dentro.add(key);
+        mostrarAlerta(`${d.nombre} entró a ${g.nombre}`);
+      } else if (!ahora && antes) {
+        dentro.delete(key);
+        mostrarAlerta(`${d.nombre} salió de ${g.nombre}`);
+      }
+    }
+  }
+  actualizarIndicadores();
+}
+
+let alertaTimeout;
+function mostrarAlerta(texto) {
+  const alerta = document.getElementById("alerta");
+  document.getElementById("alerta-texto").textContent = texto;
+  alerta.classList.add("visible");
+  clearTimeout(alertaTimeout);
+  alertaTimeout = setTimeout(() => alerta.classList.remove("visible"), 3000);
+}
+
+// ── Dispositivos: fusionar nodo nuevo + nodo antiguo ──
+function fusionarDispositivos() {
+  const nuevo = {};
+
+  for (const id in rawDisp) {
+    const d = rawDisp[id];
+    if (!d) continue;
+    const lat = Number(d.latitud), lon = Number(d.longitud);
+    if (!isFinite(lat) || !isFinite(lon)) continue;
+    nuevo[id] = { id, nombre: d.nombre || `Dispositivo ${id.slice(-4)}`, lat, lon, hora: d.hora, fantasma: !!d.fantasma };
+  }
+
+  // Compatibilidad: la app actual escribe en "ubicacion" (un solo dispositivo)
+  if (rawLegacy) {
+    const lat = Number(rawLegacy.latitud), lon = Number(rawLegacy.longitud);
+    if (isFinite(lat) && isFinite(lon)) {
+      nuevo["ubicacion"] = { id: "ubicacion", nombre: rawLegacy.nombre || "Dispositivo principal", lat, lon, hora: rawLegacy.hora };
+    }
+  }
+
+  dispositivos = nuevo;
+
+  // Marcadores
+  for (const id in markers) {
+    if (!dispositivos[id]) { markers[id].remove(); delete markers[id]; }
+  }
+  for (const id in dispositivos) {
+    const d = dispositivos[id];
+    if (!markers[id]) {
+      const el = crear("div", "marker-custom");
+      el.title = d.nombre;
+      const mk = new mapboxgl.Marker({ element: el, draggable: !!d.fantasma })
+        .setLngLat([d.lon, d.lat]).addTo(map);
+      if (d.fantasma) {
+        el.classList.add("fantasma");
+        mk.on("dragstart", () => { el.dataset.arrastrando = "1"; });
+        mk.on("dragend", () => {
+          delete el.dataset.arrastrando;
+          const ll = mk.getLngLat();
+          update(ref(db, `dispositivos/${id}`), {
+            latitud: ll.lat, longitud: ll.lng, hora: new Date().toLocaleTimeString()
+          });
+        });
+      }
+      markers[id] = mk;
+    } else {
+      const el = markers[id].getElement();
+      el.title = d.nombre;
+      // No mover el marcador mientras el usuario lo está arrastrando
+      if (!el.dataset.arrastrando) markers[id].setLngLat([d.lon, d.lat]);
+    }
+  }
+
+  // Centrar el mapa solo la primera vez
+  if (!centrado) {
+    const primero = Object.values(dispositivos)[0];
+    if (primero) { map.setCenter([primero.lon, primero.lat]); centrado = true; }
+  }
+
+  // Si cambió la lista de dispositivos, reconstruir las casillas de asignación
+  const firma = Object.values(dispositivos).map(d => d.id + ":" + d.nombre).sort().join("|");
+  if (firma !== firmaDisp) {
+    firmaDisp = firma;
+    renderizarListaGeocercas();
+    renderizarDispositivos();
+  }
+  verificarTodo();
+}
+
+// ── Listeners Firebase ────────────────────────────────
+map.on("load", () => {
+  iniciarCapas();
+
+  onValue(ref(db, "dispositivos"), snap => {
+    rawDisp = snap.exists() ? snap.val() : {};
+    fusionarDispositivos();
+  });
+
+  onValue(ref(db, "ubicacion"), snap => {
+    rawLegacy = snap.exists() ? snap.val() : null;
+    fusionarDispositivos();
+  });
+
+  onValue(ref(db, "geocercas"), snap => {
+    geocercas = {};
+    let n = 0;
+
+    if (snap.exists()) {
+      snap.forEach(child => {
+        const g = child.val();
+        if (!g) return;
+        n++;
+
+        // Vértices: formato nuevo (puntos) o rectángulo antiguo (minLat/maxLat/...)
+        let pts = [];
+        if (g.puntos) {
+          pts = Object.values(g.puntos).map(p => [Number(p.lon), Number(p.lat)]);
+        } else if (g.minLat !== undefined) {
+          pts = [[g.minLon, g.minLat], [g.maxLon, g.minLat], [g.maxLon, g.maxLat], [g.minLon, g.maxLat]];
+        }
+        pts = pts.filter(p => isFinite(p[0]) && isFinite(p[1]));
+        if (pts.length < 3) return;
+
+        geocercas[child.key] = {
+          id: child.key,
+          nombre: g.nombre || `Geocerca ${n}`,
+          puntos: pts,
+          dispositivos: g.dispositivos || {}
+        };
+      });
+    }
+
+    actualizarGeocercasMapa();
+    renderizarListaGeocercas();
+    renderizarDispositivos();
+    verificarTodo();
+  });
+});
+</script>
+</body>
+</html>
